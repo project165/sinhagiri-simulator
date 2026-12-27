@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>Sinhagiri Simulator – Exploration Adventure</title>
+  <title>Sinhagiri Simulator – Exploration Adventure v6</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { overflow: hidden; background: #120e0a; font-family: system-ui, sans-serif; touch-action: none; }
@@ -36,7 +36,6 @@
       display: flex; justify-content: space-between; align-items: flex-end;
       width: 100%; gap: 14px; padding-bottom: 6px;
     }
-    /* Virtual Joystick */
     #joyZone {
       pointer-events: auto; width: 130px; height: 130px; border-radius: 50%;
       background: rgba(25, 16, 9, 0.65); border: 2.5px solid rgba(251, 191, 36, 0.45);
@@ -48,7 +47,6 @@
       border: 2px solid #fff5e1; position: absolute; left: 50%; top: 50%;
       transform: translate(-50%, -50%); box-shadow: 0 4px 10px rgba(0,0,0,0.6);
     }
-    /* Action Buttons */
     #actionPad {
       pointer-events: auto; display: grid; grid-template-columns: repeat(2, 76px);
       gap: 12px;
@@ -63,6 +61,7 @@
     button:active, button.active { background: #d97706; transform: scale(0.95); }
     #sprintBtn.active { background: #b45309; border-color: #f59e0b; }
     .hint { font-size: 10px; opacity: 0.75; margin-top: 3px; }
+    #modelStatus { font-size: 10px; color: #fbbf24; margin-top: 4px; opacity: 0.9; }
   </style>
 </head>
 <body>
@@ -73,6 +72,7 @@
         <div style="font-size:18px;font-weight:800;color:#fbbf24;">සීගිරි සංචාරය</div>
         <div class="hint">Stamina (දුවන්න):</div>
         <div class="bar-wrap"><div id="staminaFill"></div></div>
+        <div id="modelStatus">Model: Procedural (loading .glb...)</div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
         <canvas id="minimap" width="120" height="120"></canvas>
@@ -96,14 +96,21 @@
   </div>
 
   <script type="importmap">
-    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
   </script>
   <script type="module">
     import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xd59763);
-    scene.fog = new THREE.FogExp2(0xd59763, 0.008);
+    const skyColor = new THREE.Color(0xd89b66);
+    scene.background = skyColor;
+    scene.fog = new THREE.FogExp2(0xd89b66, 0.0075);
 
     const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 450);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -111,32 +118,72 @@
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
     document.body.appendChild(renderer.domElement);
 
-    const ambient = new THREE.HemisphereLight(0xfff0d5, 0x423020, 1.25);
+    // Golden-hour Sky Dome
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(280, 24, 16),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          topColor: { value: new THREE.Color(0x3a6a9c) },
+          horizonColor: { value: new THREE.Color(0xf0b175) },
+          bottomColor: { value: new THREE.Color(0x4a3322) }
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 horizonColor;
+          uniform vec3 bottomColor;
+          varying vec3 vWorldPos;
+          void main() {
+            float h = normalize(vWorldPos).y;
+            vec3 col = h >= 0.0
+              ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
+              : mix(horizonColor, bottomColor, pow(clamp(-h * 2.0, 0.0, 1.0), 0.7));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      })
+    );
+    scene.add(skyDome);
+
+    const ambient = new THREE.HemisphereLight(0xffe8c8, 0x3f2d1e, 1.2);
     scene.add(ambient);
 
-    const sun = new THREE.DirectionalLight(0xffd899, 1.9);
-    sun.position.set(50, 75, 45);
+    const sun = new THREE.DirectionalLight(0xffcf87, 2.15);
+    sun.position.set(55, 72, 42);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
-    sun.shadow.camera.near = 0.5;
-    sun.shadow.camera.far = 250;
-    const dRange = 80;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.03;
+    const dRange = 85;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 260;
     sun.shadow.camera.left = -dRange;
     sun.shadow.camera.right = dRange;
     sun.shadow.camera.top = dRange;
     sun.shadow.camera.bottom = -dRange;
     scene.add(sun);
 
-    // Textures with fallbacks
+    // Textures + Bump generation
     const loader = new THREE.TextureLoader();
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6e4c34, roughness: 0.9, flatShading: true });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6e4c34, roughness: 0.92, bumpScale: 0.55, flatShading: true });
     loader.load('./assets/rock_side.jpg', (tex) => {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(4, 3);
       rockMat.map = tex;
+      rockMat.bumpMap = tex;
       rockMat.color.setHex(0xffffff);
       rockMat.needsUpdate = true;
     });
@@ -148,26 +195,44 @@
       summitMat.needsUpdate = true;
     });
 
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3d5e31, roughness: 0.95 });
-    const waterMat = new THREE.MeshStandardMaterial({ color: 0x225c6e, roughness: 0.18, metalness: 0.1 });
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.85, flatShading: true });
-    const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xd6c09b, roughness: 0.15, metalness: 0.4 });
+    // Procedural ripple bump for water
+    const rippleCanvas = document.createElement('canvas');
+    rippleCanvas.width = rippleCanvas.height = 128;
+    const rCtx = rippleCanvas.getContext('2d');
+    const rImg = rCtx.createImageData(128, 128);
+    for (let y = 0; y < 128; y++) {
+      for (let x = 0; x < 128; x++) {
+        const i = (y * 128 + x) * 4;
+        const v = 128 + Math.sin(x * 0.25) * 35 + Math.cos(y * 0.35 + x * 0.1) * 35;
+        rImg.data[i] = rImg.data[i + 1] = rImg.data[i + 2] = v;
+        rImg.data[i + 3] = 255;
+      }
+    }
+    rCtx.putImageData(rImg, 0, 0);
+    const waterBump = new THREE.CanvasTexture(rippleCanvas);
+    waterBump.wrapS = waterBump.wrapT = THREE.RepeatWrapping;
+    waterBump.repeat.set(16, 16);
+
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3b5c2f, roughness: 0.95 });
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x205d70, roughness: 0.14, metalness: 0.22,
+      bumpMap: waterBump, bumpScale: 0.12
+    });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.86, flatShading: true });
+    const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xd6c09b, roughness: 0.18, metalness: 0.45 });
     const lionMat = new THREE.MeshStandardMaterial({ color: 0xaa7c4e, roughness: 0.85, flatShading: true });
 
-    // Environment: Ground, Moats, Pathways
-    const worldSize = 320;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize, 1, 1), grassMat);
+    // Ground & Moat
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), grassMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Outer & Inner Water Moat
     const outerMoat = new THREE.Mesh(new THREE.RingGeometry(55, 68, 64), waterMat);
     outerMoat.rotation.x = -Math.PI / 2;
     outerMoat.position.y = 0.08;
     scene.add(outerMoat);
 
-    // Stone Causeway (Main approach from front)
     const colliders = [];
     const addBoxCollider = (x, y, z, w, h, d, mat = stoneMat, shadow = true) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -179,24 +244,20 @@
       return mesh;
     };
 
-    // Entrance Causeway across moat
     addBoxCollider(0, 0.25, 61.5, 6.5, 0.5, 18, stoneMat);
-    // Water garden terraces
     addBoxCollider(0, 0.35, 45, 14, 0.7, 10, stoneMat);
     addBoxCollider(-12, 0.35, 42, 6, 0.7, 6, stoneMat);
     addBoxCollider(12, 0.35, 42, 6, 0.7, 6, stoneMat);
 
-    // Giant Sigiriya Rock (Anatomically modeled elongated oval mass)
+    // Sigiriya Rock
     const rockGeo = new THREE.CylinderGeometry(15, 23, 33, 24, 12);
     const rPos = rockGeo.attributes.position;
     for (let i = 0; i < rPos.count; i++) {
       let x = rPos.getX(i), y = rPos.getY(i), z = rPos.getZ(i);
       const ny = (y + 16.5) / 33;
       const angle = Math.atan2(z, x);
-      // Elongate along X axis (east-west) just like real Sigiriya
       x *= 1.48 * (1 + 0.12 * Math.sin(angle * 5 + ny * 3));
       z *= 0.95 * (1 + 0.08 * Math.cos(angle * 4 + ny * 2));
-      // Taper and ridges
       if (ny > 0.75) { x *= 0.96; z *= 0.96; }
       rPos.setXYZ(i, x, y, z);
     }
@@ -207,22 +268,17 @@
     mainRock.receiveShadow = true;
     scene.add(mainRock);
 
-    // Summit Citadel (Real ruins & terraced palace layout)
     const SUMMIT_Y = 33.0;
-    const summitMesh = addBoxCollider(0, SUMMIT_Y - 0.5, -4, 38, 1.0, 24, summitMat, false);
+    addBoxCollider(0, SUMMIT_Y - 0.5, -4, 38, 1.0, 24, summitMat, false);
+    addBoxCollider(-3, SUMMIT_Y + 0.5, -5, 6, 1.0, 4, stoneMat);
+    addBoxCollider(5, SUMMIT_Y + 0.6, -8, 8, 1.2, 5, stoneMat);
 
-    // Summit Palace ruins (retaining walls and ponds)
-    addBoxCollider(-3, SUMMIT_Y + 0.5, -5, 6, 1.0, 4, stoneMat); // Ancient palace pool
-    addBoxCollider(5, SUMMIT_Y + 0.6, -8, 8, 1.2, 5, stoneMat);  // Upper Terrace
-
-    // Mirror Wall (කැටපත් පවුර) at terrace level
     const mirrorWall = new THREE.Mesh(new THREE.BoxGeometry(10, 3.2, 0.8), mirrorMat);
     mirrorWall.position.set(-10, 13.5, 11);
     mirrorWall.rotation.y = 0.45;
     scene.add(mirrorWall);
     colliders.push({ x: -10, y: 13.5, z: 11, w: 10, h: 3.2, d: 0.8, top: 15.1 });
 
-    // Lion Paws (සිංහ පාදය) at mid plateau entrance
     const pawGeo = new THREE.BoxGeometry(3.2, 4.0, 5.2);
     const lPaw = new THREE.Mesh(pawGeo, lionMat); lPaw.position.set(-4.5, 20.0, 9.5);
     const rPaw = new THREE.Mesh(pawGeo, lionMat); rPaw.position.set(4.5, 20.0, 9.5);
@@ -233,99 +289,139 @@
       { x: 4.5, y: 20.0, z: 9.5, w: 3.2, h: 4.0, d: 5.2, top: 22.0 }
     );
 
-    // Staircase Terraces & Path ascending to the top
     const stepsCount = 48;
-    const stepCoords = [];
     for (let i = 0; i < stepsCount; i++) {
       const t = i / (stepsCount - 1);
       const y = 0.8 + t * (SUMMIT_Y - 1.2);
-      // Spiral winding ascent around the rock
       const x = Math.sin(t * Math.PI * 2.3) * 7.5;
       const z = 22 - t * 24;
       addBoxCollider(x, y, z, 4.2, 0.6, 2.8, stoneMat);
-      stepCoords.push(new THREE.Vector3(x, y + 0.3, z));
     }
 
-    // Natural Jungle Trees
+    // Jungle Trees
     const trunkGeo = new THREE.CylinderGeometry(0.3, 0.45, 3.0, 5);
     const crownGeo = new THREE.ConeGeometry(2.2, 4.8, 6);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x422c1b });
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0x244a20, flatShading: true });
-    for (let i = 0; i < 90; i++) {
-      const a = (i / 90) * Math.PI * 2 + (i % 4) * 0.05;
-      const r = 48 + (i % 8) * 11;
+    const crownMats = [
+      new THREE.MeshStandardMaterial({ color: 0x22491f, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x2e5c26, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x1b3a1a, flatShading: true })
+    ];
+    for (let i = 0; i < 110; i++) {
+      const a = (i / 110) * Math.PI * 2 + (i % 4) * 0.05;
+      const r = 46 + (i % 9) * 11;
       const tree = new THREE.Group();
       const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.y = 1.5; tr.castShadow = true;
-      const cr = new THREE.Mesh(crownGeo, crownMat); cr.position.y = 4.8; cr.castShadow = true;
+      const cr = new THREE.Mesh(crownGeo, crownMats[i % crownMats.length]); cr.position.y = 4.8; cr.castShadow = true;
       tree.add(tr, cr);
       tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-      tree.scale.setScalar(0.85 + (i % 5) * 0.22);
+      tree.scale.setScalar(0.8 + (i % 5) * 0.24);
       scene.add(tree);
     }
 
-    // REAL ORGANIC LOW-POLY HUMAN CHARACTER (Not a box!)
+    // Human rig (Fallback + GLB container)
     const human = new THREE.Group();
+    const fallbackGroup = new THREE.Group();
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xd28d54, roughness: 0.7 });
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x24180e, roughness: 0.9 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xe06a1b, roughness: 0.8 }); // Climber orange tee
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2d3a44, roughness: 0.8 }); // Cargo pants
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xe06a1b, roughness: 0.8 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2d3a44, roughness: 0.8 });
     const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a });
-    const packMat = new THREE.MeshStandardMaterial({ color: 0x384a32 }); // Backpack
+    const packMat = new THREE.MeshStandardMaterial({ color: 0x384a32 });
 
-    // Head with hair & face details
-    const headGroup = new THREE.Group();
-    headGroup.position.y = 1.76;
+    const headGroup = new THREE.Group(); headGroup.position.y = 1.76;
     const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), skinMat);
     const hair = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), hairMat);
-    hair.position.set(0, 0.04, -0.02);
-    hair.scale.set(1.02, 1.05, 1.02);
-    const hairBangs = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.1), hairMat);
-    hairBangs.position.set(0, 0.16, 0.18);
-    headGroup.add(skull, hair, hairBangs);
+    hair.position.set(0, 0.04, -0.02); hair.scale.set(1.02, 1.05, 1.02);
+    headGroup.add(skull, hair);
 
-    // Torso (Tapered natural chest & backpack)
-    const torsoGroup = new THREE.Group();
-    torsoGroup.position.y = 1.18;
-    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.75, 7), shirtMat);
-    chest.castShadow = true;
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.22), packMat);
-    pack.position.set(0, 0.05, -0.22);
-    pack.castShadow = true;
+    const torsoGroup = new THREE.Group(); torsoGroup.position.y = 1.18;
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.75, 7), shirtMat); chest.castShadow = true;
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.22), packMat); pack.position.set(0, 0.05, -0.22); pack.castShadow = true;
     torsoGroup.add(chest, pack);
 
-    // Limbs with joints (Arms & Legs)
-    const makeLimbJoint = (w, h, d, mat, rx = 0) => {
-      const pivot = new THREE.Group();
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.y = -h / 2;
-      mesh.castShadow = true;
-      pivot.add(mesh);
-      pivot.rotation.x = rx;
-      return pivot;
+    const makeLimb = (w, h, d, mat) => {
+      const p = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.y = -h / 2; m.castShadow = true;
+      p.add(m);
+      return p;
     };
-
-    const leftArm = makeLimbJoint(0.13, 0.62, 0.13, skinMat); leftArm.position.set(-0.4, 0.32, 0);
-    const rightArm = makeLimbJoint(0.13, 0.62, 0.13, skinMat); rightArm.position.set(0.4, 0.32, 0);
+    const leftArm = makeLimb(0.13, 0.62, 0.13, skinMat); leftArm.position.set(-0.4, 0.32, 0);
+    const rightArm = makeLimb(0.13, 0.62, 0.13, skinMat); rightArm.position.set(0.4, 0.32, 0);
     torsoGroup.add(leftArm, rightArm);
 
-    const leftLeg = makeLimbJoint(0.16, 0.65, 0.16, pantsMat); leftLeg.position.set(-0.16, 0.72, 0);
-    const rightLeg = makeLimbJoint(0.16, 0.65, 0.16, pantsMat); rightLeg.position.set(0.16, 0.72, 0);
-    const leftShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.26), shoeMat);
-    leftShoe.position.set(0, -0.65, 0.04);
-    leftLeg.add(leftShoe);
-    const rightShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.26), shoeMat);
-    rightShoe.position.set(0, -0.65, 0.04);
-    rightLeg.add(rightShoe);
+    const leftLeg = makeLimb(0.16, 0.65, 0.16, pantsMat); leftLeg.position.set(-0.16, 0.72, 0);
+    const rightLeg = makeLimb(0.16, 0.65, 0.16, pantsMat); rightLeg.position.set(0.16, 0.72, 0);
+    const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.26), shoeMat); lShoe.position.set(0, -0.65, 0.04); leftLeg.add(lShoe);
+    const rShoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.26), shoeMat); rShoe.position.set(0, -0.65, 0.04); rightLeg.add(rShoe);
 
-    human.add(headGroup, torsoGroup, leftLeg, rightLeg);
-    human.position.set(0, 0.5, 45); // Start at Water Gardens
+    fallbackGroup.add(headGroup, torsoGroup, leftLeg, rightLeg);
+    human.add(fallbackGroup);
+    human.position.set(0, 0.5, 45);
     scene.add(human);
 
-    // Game States
+    // Load ./assets/climber.glb
+    const modelStatus = document.getElementById('modelStatus');
+    const gltfLoader = new GLTFLoader();
+    let mixer = null;
+    let glbLoaded = false;
+    let glbModel = null;
+    const actions = {};
+    let activeAction = null;
+
+    const setAction = (name) => {
+      const next = actions[name];
+      if (!next || next === activeAction) return;
+      next.reset().fadeIn(0.15).play();
+      activeAction?.fadeOut(0.15);
+      activeAction = next;
+    };
+
+    gltfLoader.load(
+      './assets/climber.glb',
+      (gltf) => {
+        glbModel = gltf.scene;
+        glbModel.traverse((o) => {
+          if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+        });
+        const box = new THREE.Box3().setFromObject(glbModel);
+        const h = box.max.y - box.min.y || 1;
+        const scale = 1.8 / h;
+        glbModel.scale.setScalar(scale);
+        const scaledBox = new THREE.Box3().setFromObject(glbModel);
+        glbModel.position.y = -scaledBox.min.y;
+
+        human.remove(fallbackGroup);
+        human.add(glbModel);
+        glbLoaded = true;
+
+        if (gltf.animations && gltf.animations.length) {
+          mixer = new THREE.AnimationMixer(glbModel);
+          for (const clip of gltf.animations) {
+            const key = clip.name.toLowerCase();
+            actions[key] = mixer.clipAction(clip);
+          }
+          const idleKey = Object.keys(actions).find(k => k.includes('idle')) || Object.keys(actions)[0];
+          if (idleKey) {
+            activeAction = actions[idleKey];
+            activeAction.play();
+          }
+          modelStatus.textContent = `Model: climber.glb (${gltf.animations.length} anims)`;
+        } else {
+          modelStatus.textContent = 'Model: climber.glb (procedural motion)';
+        }
+      },
+      undefined,
+      () => {
+        modelStatus.textContent = 'Model: Procedural fallback';
+      }
+    );
+
+    // Game States & Controls
     let velY = 0, grounded = false, stamina = 100, animTime = 0;
     let isSprinting = false, jumpQueued = false;
-    let camYaw = 0, camPitch = 0.25, camDist = 7.5;
-    let camMode = 0; // 0: 3rd person follow, 1: Cinematic wide, 2: First-person
+    let camYaw = 0, camPitch = 0.25, camDist = 7.5, camMode = 0;
 
     const locations = [
       { y: 0, z: 45, title: "සීගිරි ජල උද්‍යානය (Water Gardens)", desc: "පිටත දිය අගල හා ඇතුළු උද්‍යාන හරහා මාලිගාවට යන ප්‍රධාන පිවිසුම." },
@@ -334,36 +430,13 @@
       { y: 20, z: 9, title: "සිංහ පාදය (Lion's Paw Terrace)", desc: "ගිරි මුදුනට නැගීම ආරම්භ වන දැවැන්ත සිංහ පාද මණ්ඩපය." },
       { y: 31, z: -3, title: "සීගිරි රාජ මාලිගය (Summit Palace)", desc: "කාශ්‍යප රජුගේ මාලිගා නටබුන්, පොකුණ සහ සිංහගිරි මුදුන." }
     ];
-
     const locTitle = document.getElementById('locTitle');
     const locDesc = document.getElementById('locDesc');
-    const locCard = document.getElementById('locationCard');
 
-    const updateLocationHUD = (py, pz) => {
-      let current = locations[0];
-      for (const loc of locations) {
-        if (py >= loc.y - 1.5 && pz < loc.z + 10) current = loc;
-      }
-      if (locTitle.textContent !== current.title) {
-        locTitle.textContent = current.title;
-        locDesc.textContent = current.desc;
-        locCard.style.opacity = 1;
-      }
-    };
-
-    // Keyboard controls
     const keys = {};
-    addEventListener('keydown', (e) => {
-      keys[e.code] = true;
-      if (e.code === 'Space') jumpQueued = true;
-      if (e.code === 'ShiftLeft') isSprinting = true;
-    });
-    addEventListener('keyup', (e) => {
-      keys[e.code] = false;
-      if (e.code === 'ShiftLeft') isSprinting = false;
-    });
+    addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code === 'Space') jumpQueued = true; if (e.code === 'ShiftLeft') isSprinting = true; });
+    addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'ShiftLeft') isSprinting = false; });
 
-    // Virtual Joystick
     const joyZone = document.getElementById('joyZone'), joyKnob = document.getElementById('joyKnob');
     let joyId = null, joyVec = { x: 0, y: 0 };
     const updateJoy = (cx, cy) => {
@@ -384,7 +457,6 @@
     document.getElementById('jumpBtn').addEventListener('pointerdown', () => { jumpQueued = true; });
     document.getElementById('cameraBtn').addEventListener('pointerdown', () => { camMode = (camMode + 1) % 3; });
 
-    // Touch orbit camera
     let camDragId = null, lastX = 0, lastY = 0;
     renderer.domElement.addEventListener('pointerdown', (e) => { camDragId = e.pointerId; lastX = e.clientX; lastY = e.clientY; });
     addEventListener('pointermove', (e) => {
@@ -395,19 +467,12 @@
     });
     addEventListener('pointerup', (e) => { if (e.pointerId === camDragId) camDragId = null; });
 
-    // Minimap Rendering
     const miniCtx = document.getElementById('minimap').getContext('2d');
     const drawMinimap = () => {
       miniCtx.clearRect(0, 0, 120, 120);
       miniCtx.fillStyle = '#111b11'; miniCtx.fillRect(0, 0, 120, 120);
-      // Rock Oval
       miniCtx.strokeStyle = 'rgba(251, 191, 36, 0.5)'; miniCtx.lineWidth = 1.5;
       miniCtx.beginPath(); miniCtx.ellipse(60, 60, 32, 22, 0, 0, Math.PI * 2); miniCtx.stroke();
-      // Landmarks
-      miniCtx.fillStyle = 'rgba(251, 191, 36, 0.4)'; miniCtx.font = '8px sans-serif';
-      miniCtx.fillText("SUMMIT", 40, 52);
-      miniCtx.fillText("WATER GARDENS", 22, 108);
-      // Player Dot
       const px = 60 + (human.position.x / 80) * 50;
       const py = 60 + (human.position.z / 80) * 50;
       miniCtx.fillStyle = '#f59e0b';
@@ -421,7 +486,9 @@
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
 
-      // Movement input
+      waterBump.offset.x += dt * 0.04;
+      waterBump.offset.y += dt * 0.025;
+
       let ix = joyVec.x + (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
       let iz = joyVec.y + (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
       const mag = Math.hypot(ix, iz);
@@ -430,15 +497,12 @@
       const sinY = Math.sin(camYaw), cosY = Math.cos(camYaw);
       const moveSpeed = (isSprinting && stamina > 10) ? 9.5 : 5.0;
 
-      if (isSprinting && mag > 0.1 && stamina > 0) {
-        stamina = Math.max(0, stamina - 22 * dt);
-      } else {
-        stamina = Math.min(100, stamina + 18 * dt);
-      }
+      if (isSprinting && mag > 0.1 && stamina > 0) stamina = Math.max(0, stamina - 22 * dt);
+      else stamina = Math.min(100, stamina + 18 * dt);
       staminaFill.style.width = stamina + '%';
 
-      let vx = (ix * cosY + iz * sinY) * moveSpeed;
-      let vz = (-ix * sinY + iz * cosY) * moveSpeed;
+      const vx = (ix * cosY + iz * sinY) * moveSpeed;
+      const vz = (-ix * sinY + iz * cosY) * moveSpeed;
 
       if (jumpQueued && grounded) { velY = 8.5; grounded = false; }
       jumpQueued = false;
@@ -448,7 +512,6 @@
       human.position.z += vz * dt;
       human.position.y += velY * dt;
 
-      // Ground & collider checks
       let supportY = 0;
       for (const c of colliders) {
         if (Math.abs(human.position.x - c.x) <= c.w / 2 + 0.35 && Math.abs(human.position.z - c.z) <= c.d / 2 + 0.35 && human.position.y >= c.top - 0.65 && velY <= 0.5) {
@@ -457,38 +520,51 @@
       }
       if (human.position.y <= supportY) { human.position.y = supportY; velY = 0; grounded = true; } else grounded = false;
 
-      // Natural Human Walk / Run Animation
       const speed = Math.hypot(vx, vz);
       if (speed > 0.4) {
-        const targetRot = Math.atan2(vx, vz);
-        human.rotation.y = targetRot;
+        human.rotation.y = Math.atan2(vx, vz);
         animTime += dt * speed * 1.6;
-
-        leftLeg.rotation.x = Math.sin(animTime) * 0.72;
-        rightLeg.rotation.x = -Math.sin(animTime) * 0.72;
-        leftArm.rotation.x = -Math.sin(animTime) * 0.62;
-        rightArm.rotation.x = Math.sin(animTime) * 0.62;
-        headGroup.rotation.y = Math.sin(animTime * 0.5) * 0.08;
+        if (!glbLoaded) {
+          leftLeg.rotation.x = Math.sin(animTime) * 0.72;
+          rightLeg.rotation.x = -Math.sin(animTime) * 0.72;
+          leftArm.rotation.x = -Math.sin(animTime) * 0.62;
+          rightArm.rotation.x = Math.sin(animTime) * 0.62;
+        }
+        if (mixer) {
+          const runKey = Object.keys(actions).find(k => k.includes('run'));
+          const walkKey = Object.keys(actions).find(k => k.includes('walk'));
+          if (speed > 6.5 && runKey) setAction(runKey);
+          else if (walkKey) setAction(walkKey);
+        }
       } else {
-        leftLeg.rotation.x *= 0.85; rightLeg.rotation.x *= 0.85;
-        leftArm.rotation.x *= 0.85; rightArm.rotation.x *= 0.85;
-        headGroup.rotation.y *= 0.85;
+        if (!glbLoaded) {
+          leftLeg.rotation.x *= 0.85; rightLeg.rotation.x *= 0.85;
+          leftArm.rotation.x *= 0.85; rightArm.rotation.x *= 0.85;
+        }
+        if (mixer) {
+          const idleKey = Object.keys(actions).find(k => k.includes('idle'));
+          if (idleKey) setAction(idleKey);
+        }
+      }
+      mixer?.update(dt);
+
+      // Camera FOV kick on sprint
+      const targetFov = (speed > 6.5 && grounded) ? 62 : 55;
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov += (targetFov - camera.fov) * 0.1;
+        camera.updateProjectionMatrix();
       }
 
-      // Smooth follow camera
-      if (camMode === 0) { // 3rd Person Follow
+      if (camMode === 0) {
         const cx = human.position.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
         const cy = Math.max(1.5, human.position.y + 1.8 + Math.sin(camPitch) * camDist);
         const cz = human.position.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
         camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.12);
         camera.lookAt(human.position.x, human.position.y + 1.4, human.position.z);
-      } else if (camMode === 1) { // Cinematic Wide
-        const cx = human.position.x + 16;
-        const cy = human.position.y + 8;
-        const cz = human.position.z + 18;
-        camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.06);
+      } else if (camMode === 1) {
+        camera.position.lerp(new THREE.Vector3(human.position.x + 16, human.position.y + 8, human.position.z + 18), 0.06);
         camera.lookAt(human.position.x, human.position.y + 1.2, human.position.z);
-      } else { // Close Shoulder View
+      } else {
         const cx = human.position.x + Math.sin(camYaw) * 2.8;
         const cy = human.position.y + 1.9;
         const cz = human.position.z + Math.cos(camYaw) * 2.8;
@@ -496,7 +572,11 @@
         camera.lookAt(human.position.x - Math.sin(camYaw) * 10, human.position.y + 1.5, human.position.z - Math.cos(camYaw) * 10);
       }
 
-      updateLocationHUD(human.position.y, human.position.z);
+      let current = locations[0];
+      for (const loc of locations) if (human.position.y >= loc.y - 1.5 && human.position.z < loc.z + 10) current = loc;
+      locTitle.textContent = current.title;
+      locDesc.textContent = current.desc;
+
       drawMinimap();
       renderer.render(scene, camera);
     }
