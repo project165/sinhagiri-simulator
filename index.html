@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Sigiriya – The Climb (Prototype)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; background: #1a120b; font-family: system-ui, sans-serif; touch-action: none; }
+    #ui {
+      position: fixed; inset: 0; pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 16px; color: #fff5e1;
+    }
+    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .card {
+      background: rgba(20, 12, 6, 0.65); border: 1px solid rgba(255, 198, 120, 0.3);
+      padding: 10px 14px; border-radius: 12px; backdrop-filter: blur(4px);
+    }
+    .bar-wrap { width: 140px; height: 12px; background: rgba(255,255,255,0.2); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    #staminaFill { height: 100%; width: 100%; background: #4ade80; transition: width 0.08s; }
+    #windAlert {
+      text-align: center; font-weight: bold; font-size: 16px; color: #fbbf24;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.8); opacity: 0; transition: opacity 0.2s;
+    }
+    #controls {
+      pointer-events: auto; display: flex; justify-content: space-between; gap: 12px;
+      width: 100%; max-width: 420px; margin: 0 auto 8px;
+    }
+    button {
+      flex: 1; padding: 18px 10px; font-size: 16px; font-weight: 700;
+      border: 2px solid rgba(255,210,140,0.6); border-radius: 14px;
+      background: rgba(60, 32, 12, 0.85); color: #fff5e1;
+      cursor: pointer; user-select: none; -webkit-user-select: none;
+    }
+    button:active { background: #d97706; transform: scale(0.97); }
+    #winScreen {
+      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(15, 10, 5, 0.78); pointer-events: auto; text-align: center; padding: 20px;
+    }
+    #winScreen .card { max-width: 320px; width: 100%; padding: 24px; }
+    #restartBtn { margin-top: 16px; width: 100%; padding: 14px; background: #d97706; border: none; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div class="top-bar">
+      <div class="card">
+        <div style="font-size:12px;opacity:0.85;">උස (Progress)</div>
+        <div style="font-size:20px;font-weight:800;"><span id="heightText">0</span>%</div>
+      </div>
+      <div class="card">
+        <div style="font-size:12px;opacity:0.85;">ශක්තිය (Grip)</div>
+        <div class="bar-wrap"><div id="staminaFill"></div></div>
+      </div>
+    </div>
+
+    <div id="windAlert">💨 තද හුළඟක් එනවා! අල්ලගෙන ඉන්න!</div>
+
+    <div id="controls">
+      <button id="holdBtn">✊ තදින් අල්ලන්න</button>
+      <button id="climbBtn">▲ නගින්න</button>
+    </div>
+  </div>
+
+  <div id="winScreen">
+    <div class="card">
+      <h2 style="color:#fbbf24;margin-bottom:8px;">සීගිරි මුදුනට ආවා! 🎉</h2>
+      <p style="font-size:14px;line-height:1.5;opacity:0.9;">
+        ඔබ සිංහ පාදය පසු කරමින් කාශ්‍යප රජුගේ මාලිගාවට සාර්ථකව නැග්ගා.
+      </p>
+      <button id="restartBtn">ආපහු නගින්න</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    // Scene & Sunset Fog
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd99b66);
+    scene.fog = new THREE.FogExp2(0xd99b66, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // Smooth mobile performance
+    document.body.appendChild(renderer.domElement);
+
+    // Lighting
+    scene.add(new THREE.HemisphereLight(0xffe4b5, 0x3b2818, 1.2));
+    const sun = new THREE.DirectionalLight(0xffd27d, 1.8);
+    sun.position.set(20, 40, 25);
+    scene.add(sun);
+
+    // Materials
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, flatShading: true });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3d5c32, flatShading: true });
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x2a6f7f, roughness: 0.3, flatShading: true });
+    const stairMat = new THREE.MeshStandardMaterial({ color: 0x8c7a6b, flatShading: true });
+    const lionMat = new THREE.MeshStandardMaterial({ color: 0xa67c52, flatShading: true });
+
+    // Ground & Moat
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 24), grassMat);
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    const moat = new THREE.Mesh(new THREE.RingGeometry(13, 19, 32), waterMat);
+    moat.rotation.x = -Math.PI / 2;
+    moat.position.y = 0.05;
+    scene.add(moat);
+
+    // Sigiriya Rock (Low-poly)
+    const rock = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 10, 28, 10), rockMat);
+    rock.position.y = 14;
+    scene.add(rock);
+
+    // Summit Platform
+    const summit = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 6.6, 1, 10), stairMat);
+    summit.position.y = 28;
+    scene.add(summit);
+
+    // Lion Paws Landmark (halfway)
+    const pawGeo = new THREE.BoxGeometry(1.6, 2.2, 2.6);
+    const leftPaw = new THREE.Mesh(pawGeo, lionMat);
+    leftPaw.position.set(-2.2, 13.5, 8.2);
+    const rightPaw = new THREE.Mesh(pawGeo, lionMat);
+    rightPaw.position.set(2.2, 13.5, 8.2);
+    scene.add(leftPaw, rightPaw);
+
+    // Stairs going up
+    const steps = 28;
+    for (let i = 0; i < steps; i++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.35, 1.4), stairMat);
+      const t = i / steps;
+      step.position.set(0, 0.5 + t * 27.5, 10.5 - t * 3.8);
+      scene.add(step);
+    }
+
+    // Player Marker
+    const player = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.45, 0.8, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffe0b2, flatShading: true })
+    );
+    scene.add(player);
+
+    // Game State
+    let progress = 0; // 0 to 1
+    let stamina = 100;
+    let isClimbing = false;
+    let isHolding = false;
+    let windActive = false;
+    let windTimer = 3.5;
+    let won = false;
+
+    const heightText = document.getElementById('heightText');
+    const staminaFill = document.getElementById('staminaFill');
+    const windAlert = document.getElementById('windAlert');
+    const winScreen = document.getElementById('winScreen');
+
+    // Controls (Touch + Mouse + Keyboard)
+    const bindBtn = (id, setter) => {
+      const el = document.getElementById(id);
+      const on = (e) => { e.preventDefault(); setter(true); };
+      const off = (e) => { e.preventDefault(); setter(false); };
+      el.addEventListener('pointerdown', on);
+      el.addEventListener('pointerup', off);
+      el.addEventListener('pointerleave', off);
+      el.addEventListener('pointercancel', off);
+    };
+    bindBtn('climbBtn', (v) => isClimbing = v);
+    bindBtn('holdBtn', (v) => isHolding = v);
+
+    addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') isClimbing = true;
+      if (e.code === 'Space') isHolding = true;
+    });
+    addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') isClimbing = false;
+      if (e.code === 'Space') isHolding = false;
+    });
+
+    document.getElementById('restartBtn').onclick = () => {
+      progress = 0; stamina = 100; won = false; windActive = false; windTimer = 3.5;
+      winScreen.style.display = 'none';
+    };
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (!won) {
+        // Wind cycle
+        windTimer -= dt;
+        if (windTimer <= 0) {
+          windActive = !windActive;
+          windTimer = windActive ? 2.5 : 3.5 + Math.random() * 2;
+        }
+        windAlert.style.opacity = windActive ? '1' : '0';
+
+        // Climbing & Grip logic
+        if (isHolding) {
+          stamina = Math.max(0, stamina - (windActive ? 22 : 8) * dt);
+        } else if (isClimbing && stamina > 5) {
+          progress += 0.14 * dt;
+          stamina = Math.max(0, stamina - 16 * dt);
+        } else {
+          stamina = Math.min(100, stamina + 18 * dt);
+        }
+
+        // Wind pushes down if not holding firmly
+        if (windActive && !isHolding) {
+          progress = Math.max(0, progress - 0.16 * dt);
+        }
+
+        if (progress >= 1) {
+          progress = 1;
+          won = true;
+          winScreen.style.display = 'flex';
+        }
+      }
+
+      // Position Player along stairs
+      const py = 1.2 + progress * 27.6;
+      const pz = 10.6 - progress * 3.8;
+      player.position.set(0, py, pz);
+
+      // Follow Camera
+      const camTarget = new THREE.Vector3(0, py + 2.5, pz + 7.5);
+      camera.position.lerp(camTarget, 0.1);
+      camera.lookAt(0, py + 1.2, pz - 2);
+
+      // Update UI
+      heightText.textContent = Math.round(progress * 100);
+      staminaFill.style.width = stamina + '%';
+      staminaFill.style.background = stamina > 35 ? '#4ade80' : '#ef4444';
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
