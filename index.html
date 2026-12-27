@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>Sinhagiri Simulator – 3rd Person</title>
+  <title>Sinhagiri Simulator – Real Map v4</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { overflow: hidden; background: #1a120b; font-family: system-ui, sans-serif; touch-action: none; }
@@ -19,6 +19,10 @@
     }
     .bar-wrap { width: 132px; height: 11px; background: rgba(255,255,255,0.2); border-radius: 99px; overflow: hidden; margin-top: 4px; }
     #staminaFill { height: 100%; width: 100%; background: #4ade80; transition: width 0.08s; }
+    #minimap {
+      width: 112px; height: 112px; border-radius: 12px;
+      border: 1px solid rgba(255, 198, 120, 0.45); background: rgba(18, 28, 18, 0.78);
+    }
     #windAlert {
       text-align: center; font-weight: 700; font-size: 15px; color: #fbbf24;
       text-shadow: 0 2px 8px rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.2s;
@@ -29,35 +33,26 @@
     }
     #loreCard h3 { color: #fbbf24; font-size: 14px; margin-bottom: 3px; }
     #loreCard p { font-size: 12.5px; line-height: 1.4; }
-    .bottom-hud {
-      display: flex; justify-content: space-between; align-items: flex-end;
-      width: 100%; gap: 12px; padding-bottom: 4px;
-    }
-    /* Joystick */
+    .bottom-hud { display: flex; justify-content: space-between; align-items: flex-end; width: 100%; gap: 12px; }
     #joyZone {
-      pointer-events: auto; width: 128px; height: 128px; border-radius: 50%;
+      pointer-events: auto; width: 126px; height: 126px; border-radius: 50%;
       background: rgba(25, 15, 8, 0.55); border: 2px solid rgba(255, 210, 140, 0.45);
       position: relative; flex-shrink: 0;
     }
     #joyKnob {
-      width: 52px; height: 52px; border-radius: 50%;
+      width: 50px; height: 50px; border-radius: 50%;
       background: radial-gradient(circle at 35% 35%, #fbbf24, #b45309);
       border: 2px solid #fff5e1; position: absolute; left: 50%; top: 50%;
-      transform: translate(-50%, -50%); box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      transform: translate(-50%, -50%);
     }
-    /* Action Buttons */
-    #actionPad {
-      pointer-events: auto; display: grid; grid-template-columns: repeat(2, 74px);
-      gap: 10px;
-    }
+    #actionPad { pointer-events: auto; display: grid; grid-template-columns: repeat(2, 74px); gap: 10px; }
     button {
       padding: 13px 8px; font-size: 13px; font-weight: 700;
       border: 2px solid rgba(255,210,140,0.55); border-radius: 14px;
-      background: rgba(52, 28, 11, 0.88); color: #fff5e1;
-      cursor: pointer; user-select: none; -webkit-user-select: none;
+      background: rgba(52, 28, 11, 0.88); color: #fff5e1; cursor: pointer; user-select: none;
     }
     button:active, button.active { background: #d97706; transform: scale(0.96); }
-    #skipBtn { pointer-events: auto; padding: 7px 12px; font-size: 12px; border-radius: 999px; }
+    #skipBtn { pointer-events: auto; padding: 6px 12px; font-size: 12px; border-radius: 999px; }
     #winScreen {
       position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
       background: rgba(15, 10, 5, 0.84); pointer-events: auto; text-align: center; padding: 20px;
@@ -73,13 +68,11 @@
       <div class="card">
         <div style="font-size:11.5px;opacity:0.85;">උස (Summit)</div>
         <div style="font-size:19px;font-weight:800;"><span id="heightText">0</span>%</div>
-        <div class="hint">Drag screen = Orbit cam</div>
+        <div class="hint">Drag = Orbit cam</div>
+        <div class="bar-wrap" style="margin-top:7px;"><div id="staminaFill"></div></div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:7px;">
-        <div class="card">
-          <div style="font-size:11.5px;opacity:0.85;">ශක්තිය (Grip)</div>
-          <div class="bar-wrap"><div id="staminaFill"></div></div>
-        </div>
+        <canvas id="minimap" width="112" height="112"></canvas>
         <button id="skipBtn">Intro Skip ⏭</button>
       </div>
     </div>
@@ -118,10 +111,10 @@
     import * as THREE from 'three';
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xd79862);
-    scene.fog = new THREE.FogExp2(0xd79862, 0.011);
+    scene.background = new THREE.Color(0xd59763);
+    scene.fog = new THREE.FogExp2(0xd59763, 0.0095);
 
-    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 320);
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 360);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(innerWidth, innerHeight);
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -130,124 +123,127 @@
 
     scene.add(new THREE.HemisphereLight(0xffe9c4, 0x3b2818, 1.25));
     const sun = new THREE.DirectionalLight(0xffd27d, 2.0);
-    sun.position.set(35, 55, 28);
+    sun.position.set(36, 58, 28);
     sun.castShadow = true;
     scene.add(sun);
 
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6d4c33, roughness: 0.92, flatShading: true });
-    const rockDarkMat = new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.95, flatShading: true });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3d5e31, roughness: 0.95, flatShading: true });
+    // Procedural fallback rock texture (streaked ochre/brown)
+    const makeRockCanvasTex = () => {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#6c4b32'; ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 420; i++) {
+        const x = Math.random() * 256, y = Math.random() * 256;
+        const h = 18 + Math.random() * 80;
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(176,126,84,0.18)' : 'rgba(42,27,17,0.24)';
+        ctx.fillRect(x, y, 2 + Math.random() * 5, h);
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    };
+
+    const loader = new THREE.TextureLoader();
+    const rockTex = makeRockCanvasTex();
+    loader.load('./assets/rock_side.jpg', (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      rockMat.map = tex; rockMat.needsUpdate = true;
+    });
+
+    const rockMat = new THREE.MeshStandardMaterial({ map: rockTex, roughness: 0.92, flatShading: true });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3b5d30, roughness: 0.95, flatShading: true });
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x266e80, roughness: 0.2, flatShading: true });
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9b8977, roughness: 0.85, flatShading: true });
     const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xd8c6ae, roughness: 0.15, metalness: 0.45, flatShading: true });
     const lionMat = new THREE.MeshStandardMaterial({ color: 0xad8052, roughness: 0.85, flatShading: true });
 
-    // Ground & Moat
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 36), grassMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
+    // Ground, Moat & Causeway
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(160, 40), grassMat);
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
     scene.add(ground);
 
-    const moat = new THREE.Mesh(new THREE.RingGeometry(18, 26, 48), waterMat);
-    moat.rotation.x = -Math.PI / 2;
-    moat.position.y = 0.08;
+    const moat = new THREE.Mesh(new THREE.RingGeometry(20, 28, 52), waterMat);
+    moat.rotation.x = -Math.PI / 2; moat.position.y = 0.08;
     scene.add(moat);
 
-    // Bridge over moat (front)
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 11), stoneMat);
-    bridge.position.set(0, 0.2, 22);
-    scene.add(bridge);
-
-    // Walkable Colliders (AABBs / boxes + ramps)
     const colliders = [];
-    const addPlatform = (x, y, z, w, h, d, mat = stoneMat, rx = 0) => {
+    const addPlatform = (x, y, z, w, h, d, mat = stoneMat) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      m.rotation.x = rx;
-      m.castShadow = true;
-      m.receiveShadow = true;
+      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
       scene.add(m);
       colliders.push({ x, y, z, w, h, d, top: y + h / 2 });
       return m;
     };
+    addPlatform(0, 0.2, 24, 4.6, 0.4, 14, stoneMat);
 
-    // Sculpted Sigiriya Rock Mass (irregular, wide base, overhanging ledges — not a pole)
-    const rockParts = [
-      [0, 5.5, -2, 13.5, 11, 12.5, rockDarkMat],
-      [-5.5, 4.5, -1, 8.5, 9, 9.5, rockMat],
-      [5.8, 4.2, -1.5, 8.2, 8.5, 9.0, rockMat],
-      [0.4, 13.5, -3.2, 11.2, 11, 10.2, rockMat],
-      [-3.8, 12.0, -2.5, 6.2, 9, 7.0, rockDarkMat],
-      [3.9, 12.2, -2.8, 6.5, 9.5, 7.2, rockDarkMat],
-      [0, 22.5, -3.5, 10.5, 9.5, 9.6, rockDarkMat],
-      [-3.5, 21.0, -3.0, 5.5, 7, 6.0, rockMat],
-      [3.8, 21.5, -3.0, 5.8, 7.5, 6.2, rockMat]
-    ];
-    rockParts.forEach(([x, y, z, sx, sy, sz, mat]) => {
-      const geo = new THREE.DodecahedronGeometry(1, 1);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-        const n = 0.86 + 0.22 * Math.sin(vx * 4.1 + vy * 2.7 + vz * 3.3);
-        pos.setXYZ(i, vx * sx * n, vy * sy * n, vz * sz * n);
-      }
-      geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
+    // Elongated Sigiriya Rock Mass (inspired by Sketchfab top/side scan)
+    const rockGeo = new THREE.CylinderGeometry(11.5, 16.5, 27.5, 22, 10);
+    const rPos = rockGeo.attributes.position;
+    for (let i = 0; i < rPos.count; i++) {
+      let x = rPos.getX(i), y = rPos.getY(i), z = rPos.getZ(i);
+      const ny = (y + 13.75) / 27.5;
+      const ridge = 1 + 0.16 * Math.sin(Math.atan2(z, x) * 5 + ny * 4) + 0.08 * Math.cos(ny * 9);
+      x *= 1.38 * ridge; // elongated oval like real Sigiriya
+      z *= 0.88 * ridge;
+      if (ny > 0.72) x *= 1.04; // slight summit overhang
+      rPos.setXYZ(i, x, y, z);
+    }
+    rockGeo.computeVertexNormals();
+    const mainRock = new THREE.Mesh(rockGeo, rockMat);
+    mainRock.position.set(0, 13.75, -3);
+    mainRock.castShadow = true; mainRock.receiveShadow = true;
+    scene.add(mainRock);
+
+    // Jungle skirt around lower rock base
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(17.5, 23, 8.5, 24, 1, true), grassMat);
+    skirt.position.set(0, 4.2, -3);
+    scene.add(skirt);
+
+    // Summit palace deck + optional ./assets/summit_map.png
+    const SUMMIT_Y = 28.0;
+    const summitMat = new THREE.MeshStandardMaterial({ color: 0xb6936c, roughness: 0.85, flatShading: true });
+    loader.load('./assets/summit_map.png', (tex) => {
+      summitMat.map = tex; summitMat.color.setHex(0xffffff); summitMat.needsUpdate = true;
     });
+    const summitDeck = addPlatform(0, SUMMIT_Y - 0.6, -3, 24, 1.2, 17, summitMat);
 
-    // Terraces, Mirror Wall, Lion Paws & Summit Ruins
-    addPlatform(0, 0.3, 14, 9, 0.6, 8, stoneMat); // Base plaza
-    const mirrorWall = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.8, 0.7), mirrorMat);
-    mirrorWall.position.set(-5.8, 9.6, 8.8);
-    mirrorWall.rotation.y = 0.45;
+    // Mirror Wall & Lion Paws
+    const mirrorWall = new THREE.Mesh(new THREE.BoxGeometry(8.5, 3.0, 0.7), mirrorMat);
+    mirrorWall.position.set(-8.5, 9.8, 10.5); mirrorWall.rotation.y = 0.5;
     scene.add(mirrorWall);
 
-    // Lion Paws
-    const pawGeo = new THREE.BoxGeometry(2.4, 3.2, 4.2);
-    const lPaw = new THREE.Mesh(pawGeo, lionMat); lPaw.position.set(-3.2, 19.4, 7.2);
-    const rPaw = new THREE.Mesh(pawGeo, lionMat); rPaw.position.set(3.2, 19.4, 7.2);
+    const pawGeo = new THREE.BoxGeometry(2.6, 3.4, 4.5);
+    const lPaw = new THREE.Mesh(pawGeo, lionMat); lPaw.position.set(-3.8, 19.6, 8.8);
+    const rPaw = new THREE.Mesh(pawGeo, lionMat); rPaw.position.set(3.8, 19.6, 8.8);
     scene.add(lPaw, rPaw);
 
-    // Summit platform + ruins pillars
-    const SUMMIT_Y = 28.0;
-    addPlatform(0, SUMMIT_Y - 0.6, -2.5, 16, 1.2, 15, stoneMat);
-    for (let i = -2; i <= 2; i += 2) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.2, 0.9), stoneMat);
-      pillar.position.set(i * 2.2, SUMMIT_Y + 1.6, -6.5);
-      pillar.castShadow = true;
-      scene.add(pillar);
-    }
-
-    // Winding Staircase Platforms (real walkable steps)
-    const steps = 38;
+    // Winding Staircase
+    const steps = 40;
     const stepCoords = [];
     for (let i = 0; i < steps; i++) {
       const t = i / (steps - 1);
-      const y = 0.9 + t * (SUMMIT_Y - 1.2);
-      const x = Math.sin(t * Math.PI * 2.4) * 3.8;
-      const z = 13.8 - t * 14.5;
-      addPlatform(x, y, z, 3.6, 0.65, 2.2, stoneMat);
+      const y = 1.0 + t * (SUMMIT_Y - 1.3);
+      const x = Math.sin(t * Math.PI * 2.5) * 6.4;
+      const z = 16.5 - t * 18.0;
+      addPlatform(x, y, z, 3.8, 0.65, 2.3, stoneMat);
       stepCoords.push(new THREE.Vector3(x, y + 0.35, z));
     }
 
     // Jungle Trees
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.4, 2.4, 5);
-    const crownGeo = new THREE.ConeGeometry(1.9, 4.0, 6);
+    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.5, 5);
+    const crownGeo = new THREE.ConeGeometry(2.0, 4.2, 6);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3320, flatShading: true });
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0x2d5328, flatShading: true });
-    for (let i = 0; i < 65; i++) {
-      const angle = (i / 65) * Math.PI * 2 + (i % 4) * 0.06;
-      const radius = 31 + (i % 6) * 8.5;
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x2c5227, flatShading: true });
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2 + (i % 3) * 0.05;
+      const r = 34 + (i % 6) * 9.5;
       const tree = new THREE.Group();
-      const trunk = new THREE.Mesh(trunkGeo, trunkMat); trunk.position.y = 1.2;
-      const crown = new THREE.Mesh(crownGeo, crownMat); crown.position.y = 4.0;
-      tree.add(trunk, crown);
-      tree.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
-      tree.scale.setScalar(0.8 + (i % 4) * 0.25);
+      const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.y = 1.25;
+      const cr = new THREE.Mesh(crownGeo, crownMat); cr.position.y = 4.2;
+      tree.add(tr, cr);
+      tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      tree.scale.setScalar(0.85 + (i % 4) * 0.25);
       scene.add(tree);
     }
 
@@ -255,110 +251,75 @@
     const pCount = 240;
     const pPos = new Float32Array(pCount * 3);
     for (let i = 0; i < pCount; i++) {
-      pPos[i * 3] = (Math.random() - 0.5) * 70;
-      pPos[i * 3 + 1] = Math.random() * 36;
-      pPos[i * 3 + 2] = (Math.random() - 0.5) * 70;
+      pPos[i * 3] = (Math.random() - 0.5) * 80;
+      pPos[i * 3 + 1] = Math.random() * 38;
+      pPos[i * 3 + 2] = (Math.random() - 0.5) * 80;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-    const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffe9c4, size: 0.35, transparent: true, opacity: 0.65 }));
+    const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffe9c4, size: 0.36, transparent: true, opacity: 0.65 }));
     scene.add(particles);
 
-    // Human 3rd-Person Character (Head, Torso, Arms, Legs with animation)
+    // Human 3rd-Person Character
     const human = new THREE.Group();
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xd97706, flatShading: true });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.85, 0.38), new THREE.MeshStandardMaterial({ color: 0xd97706, flatShading: true }));
+    torso.position.y = 1.15; torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), new THREE.MeshStandardMaterial({ color: 0xc68652, flatShading: true }));
+    head.position.y = 1.84; head.castShadow = true;
+    const makeLimb = (w, h, d, mat, y) => {
+      const p = new THREE.Group(); p.position.y = y;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.y = -h / 2; m.castShadow = true;
+      p.add(m); return p;
+    };
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x3b2f26, flatShading: true });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xc68652, flatShading: true });
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.85, 0.38), shirtMat);
-    torso.position.y = 1.15; torso.castShadow = true;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinMat);
-    head.position.y = 1.84; head.castShadow = true;
-
-    const makeLimb = (w, h, d, mat, y) => {
-      const pivot = new THREE.Group();
-      pivot.position.y = y;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.y = -h / 2;
-      mesh.castShadow = true;
-      pivot.add(mesh);
-      return pivot;
-    };
     const leftArm = makeLimb(0.22, 0.72, 0.22, skinMat, 1.52); leftArm.position.x = -0.47;
     const rightArm = makeLimb(0.22, 0.72, 0.22, skinMat, 1.52); rightArm.position.x = 0.47;
     const leftLeg = makeLimb(0.26, 0.75, 0.28, pantsMat, 0.75); leftLeg.position.x = -0.19;
     const rightLeg = makeLimb(0.26, 0.75, 0.28, pantsMat, 0.75); rightLeg.position.x = 0.19;
-
     human.add(torso, head, leftArm, rightArm, leftLeg, rightLeg);
-    human.position.set(0, 0.6, 15.5);
+    human.position.set(0, 0.6, 22);
     scene.add(human);
 
-    // State
+    // State & Controls
     let velY = 0, grounded = false, stamina = 100, animTime = 0;
     let isClimbing = false, isHolding = false, jumpQueued = false;
     let windActive = false, windTimer = 4.5, won = false;
     let introDone = false, introTime = 0;
-    let camYaw = 0, camPitch = 0.32, camDist = 8.5;
+    let camYaw = 0, camPitch = 0.34, camDist = 9.2;
 
-    // Input
     const keys = {};
-    addEventListener('keydown', (e) => {
-      keys[e.code] = true;
-      if (e.code === 'Space') jumpQueued = true;
-      if (e.code === 'KeyE' || e.code === 'ArrowUp') isClimbing = true;
-      if (e.code === 'ShiftLeft' || e.code === 'KeyH') isHolding = true;
-    });
-    addEventListener('keyup', (e) => {
-      keys[e.code] = false;
-      if (e.code === 'KeyE' || e.code === 'ArrowUp') isClimbing = false;
-      if (e.code === 'ShiftLeft' || e.code === 'KeyH') isHolding = false;
-    });
+    addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code === 'Space') jumpQueued = true; if (e.code === 'KeyE' || e.code === 'ArrowUp') isClimbing = true; if (e.code === 'ShiftLeft') isHolding = true; });
+    addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyE' || e.code === 'ArrowUp') isClimbing = false; if (e.code === 'ShiftLeft') isHolding = false; });
 
-    // Virtual Joystick
-    const joyZone = document.getElementById('joyZone');
-    const joyKnob = document.getElementById('joyKnob');
+    const joyZone = document.getElementById('joyZone'), joyKnob = document.getElementById('joyKnob');
     let joyId = null, joyVec = { x: 0, y: 0 };
-    const maxR = 38;
-    const updateJoy = (clientX, clientY) => {
-      const rect = joyZone.getBoundingClientRect();
-      let dx = clientX - (rect.left + rect.width / 2);
-      let dy = clientY - (rect.top + rect.height / 2);
+    const updateJoy = (cx, cy) => {
+      const r = joyZone.getBoundingClientRect(), maxR = 38;
+      let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
       const len = Math.hypot(dx, dy);
-      if (len > maxR) { dx = (dx / len) * maxR; dy = (dy / len) * maxR; }
+      if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; }
       joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-      joyVec.x = dx / maxR;
-      joyVec.y = dy / maxR;
+      joyVec.x = dx / maxR; joyVec.y = dy / maxR;
     };
     joyZone.addEventListener('pointerdown', (e) => { e.stopPropagation(); joyId = e.pointerId; joyZone.setPointerCapture(joyId); updateJoy(e.clientX, e.clientY); });
     joyZone.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) updateJoy(e.clientX, e.clientY); });
-    const resetJoy = (e) => {
-      if (e.pointerId === joyId) {
-        joyId = null; joyVec.x = 0; joyVec.y = 0;
-        joyKnob.style.transform = 'translate(-50%, -50%)';
-      }
-    };
-    joyZone.addEventListener('pointerup', resetJoy);
-    joyZone.addEventListener('pointercancel', resetJoy);
+    const resetJoy = (e) => { if (e.pointerId === joyId) { joyId = null; joyVec.x = 0; joyVec.y = 0; joyKnob.style.transform = 'translate(-50%, -50%)'; } };
+    joyZone.addEventListener('pointerup', resetJoy); joyZone.addEventListener('pointercancel', resetJoy);
 
-    // Buttons
-    const bindHoldBtn = (id, cb) => {
+    const bindHold = (id, cb) => {
       const el = document.getElementById(id);
       const set = (v) => { el.classList.toggle('active', v); cb(v); };
       el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); set(true); });
       el.addEventListener('pointerup', (e) => { e.preventDefault(); set(false); });
-      el.addEventListener('pointerleave', () => set(false));
-      el.addEventListener('pointercancel', () => set(false));
+      el.addEventListener('pointerleave', () => set(false)); el.addEventListener('pointercancel', () => set(false));
     };
-    bindHoldBtn('climbBtn', (v) => isClimbing = v);
-    bindHoldBtn('holdBtn', (v) => isHolding = v);
+    bindHold('climbBtn', (v) => isClimbing = v);
+    bindHold('holdBtn', (v) => isHolding = v);
     document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); jumpQueued = true; });
 
-    // Orbit Camera Drag (on canvas / non-UI)
     let camDragId = null, lastX = 0, lastY = 0;
-    renderer.domElement.addEventListener('pointerdown', (e) => {
-      if (!introDone) return;
-      camDragId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
-    });
+    renderer.domElement.addEventListener('pointerdown', (e) => { if (!introDone) return; camDragId = e.pointerId; lastX = e.clientX; lastY = e.clientY; });
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== camDragId) return;
       camYaw -= (e.clientX - lastX) * 0.007;
@@ -372,8 +333,22 @@
     skipBtn.onclick = finishIntro;
 
     document.getElementById('restartBtn').onclick = () => {
-      human.position.set(0, 0.8, 15.5); velY = 0; stamina = 100; won = false;
+      human.position.set(0, 0.8, 22); velY = 0; stamina = 100; won = false;
       document.getElementById('winScreen').style.display = 'none';
+    };
+
+    const miniCtx = document.getElementById('minimap').getContext('2d');
+    const drawMinimap = () => {
+      miniCtx.clearRect(0, 0, 112, 112);
+      miniCtx.fillStyle = '#1b2b1a'; miniCtx.fillRect(0, 0, 112, 112);
+      // Rock oval
+      miniCtx.strokeStyle = 'rgba(255,205,130,0.6)'; miniCtx.lineWidth = 2;
+      miniCtx.beginPath(); miniCtx.ellipse(56, 54, 28, 18, 0, 0, Math.PI * 2); miniCtx.stroke();
+      // Player dot
+      const px = 56 + (human.position.x / 36) * 48;
+      const py = 56 + (human.position.z / 36) * 48;
+      miniCtx.fillStyle = '#fbbf24';
+      miniCtx.beginPath(); miniCtx.arc(Math.max(5, Math.min(107, px)), Math.max(5, Math.min(107, py)), 4.2, 0, Math.PI * 2); miniCtx.fill();
     };
 
     const heightText = document.getElementById('heightText');
@@ -389,36 +364,26 @@
       if (!introDone) {
         introTime += dt;
         const t = Math.min(introTime / 3.8, 1);
-        const a = t * Math.PI * 0.7;
-        camera.position.set(Math.sin(a) * 34, 14 + t * 18, Math.cos(a) * 34);
-        camera.lookAt(0, 14, 2);
+        const a = t * Math.PI * 0.72;
+        camera.position.set(Math.sin(a) * 42, 16 + t * 18, Math.cos(a) * 42);
+        camera.lookAt(0, 14, 0);
         if (t >= 1) finishIntro();
       } else if (!won) {
-        // Wind cycle
         windTimer -= dt;
         if (windTimer <= 0) { windActive = !windActive; windTimer = windActive ? 2.6 : 4.2 + Math.random() * 2; }
         windAlert.style.opacity = windActive ? '1' : '0';
 
-        // Move vector relative to camera yaw
         let ix = joyVec.x + (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
         let iz = joyVec.y + (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] ? 1 : 0);
-        const mag = Math.hypot(ix, iz);
-        if (mag > 1) { ix /= mag; iz /= mag; }
+        const mag = Math.hypot(ix, iz); if (mag > 1) { ix /= mag; iz /= mag; }
 
         const sinY = Math.sin(camYaw), cosY = Math.cos(camYaw);
-        let vx = (ix * cosY + iz * sinY) * 6.5;
-        let vz = (-ix * sinY + iz * cosY) * 6.5;
+        let vx = (ix * cosY + iz * sinY) * 6.8;
+        let vz = (-ix * sinY + iz * cosY) * 6.8;
 
-        // Grip / Stamina
-        if (isHolding) {
-          vx *= 0.15; vz *= 0.15;
-          stamina = Math.max(0, stamina - (windActive ? 20 : 6) * dt);
-        } else {
-          stamina = Math.min(100, stamina + 16 * dt);
-          if (windActive) vx += 4.2; // wind pushes sideways
-        }
+        if (isHolding) { vx *= 0.15; vz *= 0.15; stamina = Math.max(0, stamina - (windActive ? 20 : 6) * dt); }
+        else { stamina = Math.min(100, stamina + 16 * dt); if (windActive) vx += 4.2; }
 
-        // Climb assist toward next step when holding Climb
         if (isClimbing && stamina > 5) {
           let nearest = stepCoords[0], bestD = Infinity;
           for (const sc of stepCoords) {
@@ -426,63 +391,38 @@
             if (d < bestD && sc.y >= human.position.y - 0.5) { bestD = d; nearest = sc; }
           }
           const dir = new THREE.Vector3().subVectors(nearest, human.position);
-          if (dir.length() > 0.2) {
-            dir.normalize();
-            vx = dir.x * 5.2;
-            vz = dir.z * 5.2;
-            if (grounded) velY = 6.2;
-          }
+          if (dir.length() > 0.2) { dir.normalize(); vx = dir.x * 5.4; vz = dir.z * 5.4; if (grounded) velY = 6.3; }
           stamina = Math.max(0, stamina - 14 * dt);
         }
 
-        if (jumpQueued && grounded) { velY = 8.4; grounded = false; }
+        if (jumpQueued && grounded) { velY = 8.5; grounded = false; }
         jumpQueued = false;
 
         velY -= 21 * dt;
-        human.position.x += vx * dt;
-        human.position.z += vz * dt;
-        human.position.y += velY * dt;
+        human.position.x += vx * dt; human.position.z += vz * dt; human.position.y += velY * dt;
 
-        // Ground & platform collision
         let supportY = 0;
         for (const c of colliders) {
-          const withinX = Math.abs(human.position.x - c.x) <= c.w / 2 + 0.35;
-          const withinZ = Math.abs(human.position.z - c.z) <= c.d / 2 + 0.35;
-          if (withinX && withinZ && human.position.y >= c.top - 0.75 && velY <= 0.5) {
+          if (Math.abs(human.position.x - c.x) <= c.w / 2 + 0.35 && Math.abs(human.position.z - c.z) <= c.d / 2 + 0.35 && human.position.y >= c.top - 0.75 && velY <= 0.5) {
             supportY = Math.max(supportY, c.top);
           }
         }
-        if (human.position.y <= supportY) {
-          human.position.y = supportY;
-          velY = 0;
-          grounded = true;
-        } else {
-          grounded = false;
-        }
+        if (human.position.y <= supportY) { human.position.y = supportY; velY = 0; grounded = true; } else grounded = false;
 
-        // Rotate human toward movement
         const speed = Math.hypot(vx, vz);
         if (speed > 0.4) {
-          const targetRot = Math.atan2(vx, vz);
-          human.rotation.y = targetRot;
+          human.rotation.y = Math.atan2(vx, vz);
           animTime += dt * speed * 1.4;
-          leftLeg.rotation.x = Math.sin(animTime) * 0.65;
-          rightLeg.rotation.x = -Math.sin(animTime) * 0.65;
-          leftArm.rotation.x = -Math.sin(animTime) * 0.55;
-          rightArm.rotation.x = Math.sin(animTime) * 0.55;
+          leftLeg.rotation.x = Math.sin(animTime) * 0.65; rightLeg.rotation.x = -Math.sin(animTime) * 0.65;
+          leftArm.rotation.x = -Math.sin(animTime) * 0.55; rightArm.rotation.x = Math.sin(animTime) * 0.55;
         } else {
           leftLeg.rotation.x *= 0.85; rightLeg.rotation.x *= 0.85;
           leftArm.rotation.x = isHolding ? -1.2 : leftArm.rotation.x * 0.85;
           rightArm.rotation.x = isHolding ? -1.2 : rightArm.rotation.x * 0.85;
         }
 
-        // Win check
-        if (human.position.y >= SUMMIT_Y - 0.2) {
-          won = true;
-          document.getElementById('winScreen').style.display = 'flex';
-        }
+        if (human.position.y >= SUMMIT_Y - 0.2) { won = true; document.getElementById('winScreen').style.display = 'flex'; }
 
-        // 3rd-person Orbit Camera
         const cx = human.position.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
         const cy = Math.max(1.4, human.position.y + 1.8 + Math.sin(camPitch) * camDist);
         const cz = human.position.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
@@ -490,29 +430,24 @@
         camera.lookAt(human.position.x, human.position.y + 1.4, human.position.z);
       }
 
-      // Lore card near mirror wall height
       const pct = Math.max(0, Math.min(100, Math.round((human.position.y / SUMMIT_Y) * 100)));
       loreCard.style.display = (introDone && pct >= 28 && pct <= 46 && !won) ? 'block' : 'none';
       heightText.textContent = pct;
       staminaFill.style.width = stamina + '%';
       staminaFill.style.background = stamina > 35 ? '#4ade80' : '#ef4444';
 
-      // Wind particles
       const arr = pGeo.attributes.position.array;
       const ws = windActive ? 22 : 5;
-      for (let i = 0; i < pCount; i++) {
-        arr[i * 3] += ws * dt;
-        if (arr[i * 3] > 35) arr[i * 3] = -35;
-      }
+      for (let i = 0; i < pCount; i++) { arr[i * 3] += ws * dt; if (arr[i * 3] > 40) arr[i * 3] = -40; }
       pGeo.attributes.position.needsUpdate = true;
 
+      drawMinimap();
       renderer.render(scene, camera);
     }
     animate();
 
     addEventListener('resize', () => {
-      camera.aspect = innerWidth / innerHeight;
-      camera.updateProjectionMatrix();
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
       renderer.setSize(innerWidth, innerHeight);
     });
   </script>
